@@ -1,0 +1,1436 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#f8fafc">
+    <title>ESP32-S3 N16R8 Web Flasher & OLED 0.96" Studio</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Plus Jakarta Sans', 'Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        esp: {
+                            50: '#f5f3ff',
+                            100: '#ede9fe',
+                            200: '#ddd6fe',
+                            300: '#c4b5fd',
+                            400: '#a78bfa',
+                            500: '#8b5cf6',
+                            600: '#7c3aed',
+                            700: '#6d28d9',
+                            800: '#5b21b6',
+                            900: '#4c1d95',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        html, body {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            overflow-x: hidden;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .touch-btn {
+            min-height: 42px;
+            touch-action: manipulation;
+        }
+        .touch-btn:active {
+            transform: scale(0.985);
+        }
+        .code-font {
+            font-family: 'JetBrains Mono', monospace;
+        }
+        /* Pixel-perfect OLED Canvas */
+        #oled-preview-canvas {
+            image-rendering: pixelated;
+            image-rendering: crisp-edges;
+        }
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(124, 58, 237, 0.35);
+            border-radius: 6px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(124, 58, 237, 0.6);
+        }
+    </style>
+</head>
+<body class="bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 min-h-screen flex flex-col transition-colors duration-200 selection:bg-violet-200 selection:text-violet-950">
+
+    <!-- Toast Notification -->
+    <div id="toast" class="fixed top-4 right-4 left-4 sm:left-auto z-50 transform -translate-y-24 sm:translate-y-0 sm:translate-x-[120%] transition-transform duration-300 ease-in-out sm:max-w-md bg-slate-900/95 dark:bg-slate-800/95 backdrop-blur-md text-white px-4 py-3 rounded-2xl shadow-xl border border-slate-700/70 flex items-center gap-3">
+        <i id="toast-icon" class="fa-solid fa-circle-info text-violet-400 shrink-0"></i>
+        <span id="toast-message" class="text-xs sm:text-sm font-medium leading-snug">Thông báo</span>
+    </div>
+
+    <!-- Top Header -->
+    <header class="sticky top-0 z-40 w-full bg-white/85 dark:bg-slate-900/85 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800">
+        <div class="max-w-7xl mx-auto px-3 sm:px-6 py-3 flex items-center justify-between gap-2">
+            <!-- Brand & Board Info -->
+            <div class="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                <div class="w-10 h-10 shrink-0 rounded-2xl bg-gradient-to-tr from-violet-700 via-purple-600 to-indigo-500 text-white flex items-center justify-center shadow-lg shadow-violet-600/25">
+                    <i class="fa-solid fa-microchip text-lg"></i>
+                </div>
+                <div class="min-w-0">
+                    <div class="flex items-center gap-2">
+                        <h1 class="text-sm sm:text-lg font-extrabold tracking-tight text-slate-900 dark:text-white truncate">ESP32-S3 N16R8 Flasher</h1>
+                        <span class="hidden md:inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-violet-100 dark:bg-violet-950 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-800">
+                            MẠCH TÍM • 16MB / 8MB PSRAM
+                        </span>
+                    </div>
+                    <p class="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate">Nạp code C++ &amp; hiển thị Ảnh / Video OLED 0.96" qua USB-C</p>
+                </div>
+            </div>
+
+            <!-- USB-C Status & Theme Toggle -->
+            <div class="flex items-center gap-2 shrink-0">
+                <div id="usb-status-badge" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                    <span id="usb-status-dot" class="w-2 h-2 rounded-full bg-slate-400"></span>
+                    <span id="usb-status-text">Chưa cắm USB-C</span>
+                </div>
+
+                <button type="button" id="btn-theme-toggle" title="Chuyển giao diện Sáng / Tối" aria-label="Chuyển giao diện Sáng / Tối"
+                        class="touch-btn w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-violet-100 dark:hover:bg-slate-700 text-slate-700 dark:text-amber-400 border border-slate-200 dark:border-slate-700 flex items-center justify-center transition-all">
+                    <i id="theme-icon" class="fa-solid fa-moon text-sm sm:text-base"></i>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Web Serial Compatibility Notice Banner (Shown only if browser doesn't support Web Serial) -->
+    <div id="serial-unsupported-banner" class="hidden max-w-7xl mx-auto w-full px-3 sm:px-6 pt-3">
+        <div class="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/70 text-amber-900 dark:text-amber-200 text-xs sm:text-sm flex items-start gap-3">
+            <i class="fa-solid fa-triangle-exclamation text-amber-500 mt-0.5 text-base shrink-0"></i>
+            <div>
+                <p class="font-bold">Trình duyệt hiện tại chưa bật Web Serial API (cổng USB-C)</p>
+                <p class="text-xs opacity-90 mt-0.5">Để nạp code trực tiếp qua dây USB-C, hãy mở trang này bằng <strong>Google Chrome</strong> hoặc <strong>Microsoft Edge</strong> trên máy tính (HTTPS hoặc localhost). Bạn vẫn có thể soạn code C++ và chuyển đổi Ảnh/Video OLED ngay bên dưới.</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Workspace -->
+    <main class="max-w-7xl mx-auto w-full px-3 sm:px-6 py-4 sm:py-6 flex-grow grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6">
+
+        <!-- LEFT COLUMN (7/12): PRIMARY FOCUS - USB-C CONNECTION, C++ CODE EDITOR & FIRMWARE FLASHER -->
+        <div class="lg:col-span-7 flex flex-col gap-4 sm:gap-5">
+
+            <!-- 1. USB-C Connection & Board Settings Card -->
+            <section class="bg-white dark:bg-slate-900 rounded-3xl p-4 sm:p-5 border border-slate-200/80 dark:border-slate-800 shadow-sm">
+                <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+                    <div class="flex items-center gap-2.5">
+                        <div class="w-9 h-9 rounded-xl bg-violet-100 dark:bg-violet-950 text-violet-600 dark:text-violet-400 flex items-center justify-center">
+                            <i class="fa-brands fa-usb text-base"></i>
+                        </div>
+                        <div>
+                            <h2 class="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white">1. Kết nối ESP32-S3 N16R8 qua USB-C</h2>
+                            <p class="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">Hỗ trợ cả cổng <strong>USB</strong> (Native CDC) và cổng <strong>COM/UART</strong> trên mạch tím</p>
+                        </div>
+                    </div>
+
+                    <div class="flex items-center gap-2 w-full sm:w-auto">
+                        <button type="button" id="btn-connect-flasher" class="touch-btn flex-1 sm:flex-initial px-4 py-2.5 bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-700 hover:to-indigo-700 text-white font-bold rounded-xl text-xs sm:text-sm shadow-md shadow-violet-600/20 flex items-center justify-center gap-2 transition-all">
+                            <i class="fa-solid fa-plug"></i>
+                            <span id="btn-connect-flasher-text">Kết nối nạp Firmware</span>
+                        </button>
+                        <button type="button" id="btn-disconnect-usb" class="hidden touch-btn px-3.5 py-2.5 bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 dark:hover:bg-rose-900 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800 font-bold rounded-xl text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-all">
+                            <i class="fa-solid fa-link-slash"></i>
+                            <span>Ngắt</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Hardware Pin & Baud Configuration Strip -->
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-3 border-t border-slate-100 dark:border-slate-800 text-xs">
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1" for="select-baudrate">Tốc độ nạp (Baud)</label>
+                        <select id="select-baudrate" class="w-full px-2.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono font-semibold text-slate-800 dark:text-slate-100 outline-none focus:border-violet-500">
+                            <option value="921600" selected>921600 (Nhanh)</option>
+                            <option value="460800">460800</option>
+                            <option value="115200">115200 (Ổn định)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1" for="input-sda-pin">Chân OLED SDA</label>
+                        <input type="number" id="input-sda-pin" value="8" min="0" max="48" class="w-full px-2.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono font-semibold text-slate-800 dark:text-slate-100 outline-none focus:border-violet-500">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1" for="input-scl-pin">Chân OLED SCL</label>
+                        <input type="number" id="input-scl-pin" value="9" min="0" max="48" class="w-full px-2.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono font-semibold text-slate-800 dark:text-slate-100 outline-none focus:border-violet-500">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1" for="select-flash-addr">Địa chỉ Flash</label>
+                        <select id="select-flash-addr" class="w-full px-2.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono font-semibold text-slate-800 dark:text-slate-100 outline-none focus:border-violet-500">
+                            <option value="0x10000" selected>0x10000 (App .bin)</option>
+                            <option value="0x0">0x0 (Merged .bin)</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- Detected Chip Summary Pill -->
+                <div id="chip-info-bar" class="hidden mt-3 px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 text-xs text-emerald-800 dark:text-emerald-300 flex flex-wrap items-center justify-between gap-2">
+                    <span class="font-bold flex items-center gap-1.5">
+                        <i class="fa-solid fa-circle-check text-emerald-500"></i>
+                        <span id="chip-name-label">ESP32-S3 (QFN56) • Flash 16MB</span>
+                    </span>
+                    <span id="chip-mac-label" class="font-mono text-[11px] opacity-85">MAC: --:--:--:--:--:--</span>
+                </div>
+            </section>
+
+            <!-- 2. Main C++ Code & USB-C Firmware Flasher Card -->
+            <section class="bg-white dark:bg-slate-900 rounded-3xl p-4 sm:p-5 border border-slate-200/80 dark:border-slate-800 shadow-sm flex flex-col gap-4">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-2.5">
+                        <div class="w-9 h-9 rounded-xl bg-indigo-100 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+                            <i class="fa-solid fa-code text-base"></i>
+                        </div>
+                        <div>
+                            <h2 class="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white">2. Trình soạn Code C++ &amp; Nạp Firmware (.bin)</h2>
+                            <p class="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">Tự động sinh mã C++ kèm dữ liệu Ảnh/Video cho OLED 0.96" SSD1306</p>
+                        </div>
+                    </div>
+
+                    <!-- Mode Switcher Tabs -->
+                    <div class="flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-bold">
+                        <button type="button" id="tab-cpp-editor" class="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-700 text-violet-700 dark:text-violet-300 shadow-sm transition-all">
+                            Code C++ (.ino)
+                        </button>
+                        <button type="button" id="tab-bin-flasher" class="px-3 py-1.5 rounded-lg text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-all">
+                            Nạp file .BIN
+                        </button>
+                    </div>
+                </div>
+
+                <!-- TAB A: C++ CODE EDITOR -->
+                <div id="panel-cpp-editor" class="flex flex-col gap-3">
+                    <!-- Quick Code Actions Toolbar -->
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex flex-wrap items-center gap-1.5">
+                            <label class="touch-btn cursor-pointer px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-violet-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 inline-flex items-center gap-1.5 transition-all">
+                                <i class="fa-solid fa-folder-open text-violet-500"></i>
+                                <span>Mở file .cpp/.ino</span>
+                                <input type="file" id="input-open-cpp" accept=".cpp,.ino,.c,.h,.txt" class="hidden">
+                            </label>
+                            <button type="button" id="btn-regenerate-cpp" class="touch-btn px-3 py-1.5 bg-violet-50 dark:bg-violet-950/60 hover:bg-violet-100 dark:hover:bg-violet-900 text-violet-700 dark:text-violet-300 rounded-xl text-xs font-bold border border-violet-200 dark:border-violet-800 inline-flex items-center gap-1.5 transition-all">
+                                <i class="fa-solid fa-wand-magic-sparkles"></i>
+                                <span>Cập nhật code OLED</span>
+                            </button>
+                        </div>
+
+                        <div class="flex items-center gap-1.5">
+                            <button type="button" id="btn-copy-cpp" class="touch-btn px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-all">
+                                <i class="fa-regular fa-copy"></i>
+                                <span>Sao chép</span>
+                            </button>
+                            <button type="button" id="btn-download-ino" class="touch-btn px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition-all">
+                                <i class="fa-solid fa-download"></i>
+                                <span>Tải .ino</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Code Textarea -->
+                    <div class="relative rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-950">
+                        <div class="px-3.5 py-2 bg-slate-900 border-b border-slate-800 flex items-center justify-between text-[11px] text-slate-400">
+                            <span class="font-mono font-semibold text-violet-400 flex items-center gap-1.5">
+                                <i class="fa-solid fa-file-code"></i>
+                                <span id="cpp-filename-label">esp32s3_n16r8_oled.ino</span>
+                            </span>
+                            <span id="cpp-stats-label" class="font-mono">0 dòng • 0 KB Flash</span>
+                        </div>
+                        <textarea id="cpp-code-editor" spellcheck="false" rows="15"
+                                  class="code-font w-full p-3.5 bg-slate-950 text-emerald-300 text-xs sm:text-[13px] leading-relaxed outline-none resize-y"></textarea>
+                    </div>
+
+                    <!-- Direct USB-C Live Stream & Quick Action Bar -->
+                    <div class="p-3 rounded-2xl bg-violet-50/70 dark:bg-violet-950/30 border border-violet-200/80 dark:border-violet-800/50 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                        <div class="text-xs">
+                            <p class="font-bold text-violet-950 dark:text-violet-200">Nạp nhanh Ảnh / Video trực tiếp qua USB-C (Không cần biên dịch lại)</p>
+                            <p class="text-[11px] text-violet-700/90 dark:text-violet-300/80 mt-0.5">Sau khi nạp code C++ trên 1 lần, bạn có thể đẩy ảnh hoặc video mới thẳng vào màn hình OLED qua cổng Serial USB-C!</p>
+                        </div>
+                        <button type="button" id="btn-stream-to-esp32" class="touch-btn w-full sm:w-auto shrink-0 px-4 py-2.5 bg-violet-600 hover:bg-violet-700 text-white font-bold rounded-xl text-xs shadow-sm flex items-center justify-center gap-2 transition-all">
+                            <i class="fa-solid fa-bolt"></i>
+                            <span>Gửi thẳng lên OLED qua USB-C</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- TAB B: DIRECT .BIN FIRMWARE USB-C FLASHER -->
+                <div id="panel-bin-flasher" class="hidden flex flex-col gap-4">
+                    <div class="p-4 sm:p-5 rounded-2xl border-2 border-dashed border-violet-300 dark:border-violet-700/70 bg-violet-50/40 dark:bg-violet-950/20 text-center">
+                        <div class="w-12 h-12 rounded-2xl bg-violet-100 dark:bg-violet-900/60 text-violet-600 dark:text-violet-300 flex items-center justify-center mx-auto mb-2.5 text-xl">
+                            <i class="fa-solid fa-file-zipper"></i>
+                        </div>
+                        <h3 class="text-sm font-extrabold text-slate-900 dark:text-white mb-1">Chọn file Firmware (.bin) để nạp vào ESP32-S3</h3>
+                        <p class="text-xs text-slate-500 dark:text-slate-400 mb-3 max-w-md mx-auto">
+                            Xuất file <code class="font-mono text-violet-600 dark:text-violet-400">.bin</code> từ Arduino IDE (<em>Sketch &rarr; Export Compiled Binary</em>) hoặc PlatformIO rồi chọn vào đây để nạp qua USB-C.
+                        </p>
+                        <label class="touch-btn cursor-pointer px-4 py-2.5 bg-violet-600 hover:bg-violet-700 text-white font-bold rounded-xl text-xs inline-flex items-center gap-2 shadow-sm transition-all">
+                            <i class="fa-solid fa-upload"></i>
+                            <span>Chọn file .BIN từ máy tính</span>
+                            <input type="file" id="input-bin-file" accept=".bin" class="hidden">
+                        </label>
+                        <div id="selected-bin-info" class="hidden mt-3 text-xs font-mono font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 px-3 py-1.5 rounded-xl inline-block border border-emerald-200 dark:border-emerald-800">
+                            Chưa chọn file
+                        </div>
+                    </div>
+
+                    <div class="flex flex-wrap items-center justify-between gap-3 px-1">
+                        <label class="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
+                            <input type="checkbox" id="chk-erase-flash" class="w-4 h-4 rounded accent-violet-600">
+                            <span>Xóa sạch bộ nhớ Flash cũ trước khi nạp (Erase All)</span>
+                        </label>
+
+                        <button type="button" id="btn-start-flash-bin" class="touch-btn w-full sm:w-auto px-5 py-3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-extrabold rounded-xl text-xs sm:text-sm shadow-lg shadow-emerald-600/20 flex items-center justify-center gap-2 transition-all">
+                            <i class="fa-solid fa-microchip"></i>
+                            <span>Nạp Firmware vào ESP32-S3 ngay</span>
+                        </button>
+                    </div>
+
+                    <!-- Flashing Progress Bar -->
+                    <div id="flash-progress-box" class="hidden space-y-1.5">
+                        <div class="flex justify-between text-xs font-bold">
+                            <span id="flash-progress-label" class="text-violet-700 dark:text-violet-300">Đang ghi dữ liệu vào Flash...</span>
+                            <span id="flash-progress-percent" class="font-mono text-emerald-600 dark:text-emerald-400">0%</span>
+                        </div>
+                        <div class="w-full h-3 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
+                            <div id="flash-progress-bar" class="h-full bg-gradient-to-r from-violet-600 to-emerald-500 rounded-full transition-all duration-150" style="width: 0%"></div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 3. USB-C Serial Terminal / Bootloader Log -->
+            <section class="bg-slate-900 rounded-3xl p-4 border border-slate-800 shadow-sm flex flex-col gap-2.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-2">
+                        <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                        <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-300">Nhật ký nạp USB-C &amp; Serial Monitor</h3>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                        <button type="button" id="btn-open-serial-monitor" class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-cyan-300 rounded-lg text-[11px] font-bold border border-slate-700 flex items-center gap-1 transition-all">
+                            <i class="fa-solid fa-terminal"></i>
+                            <span id="serial-monitor-btn-text">Mở Serial Monitor</span>
+                        </button>
+                        <button type="button" id="btn-clear-terminal" class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white rounded-lg text-[11px] font-bold transition-all">
+                            Xóa log
+                        </button>
+                    </div>
+                </div>
+
+                <div id="serial-terminal-output" class="code-font h-40 overflow-y-auto p-3 rounded-2xl bg-slate-950 border border-slate-800/90 text-[11px] sm:text-xs text-slate-300 space-y-1 leading-relaxed">
+                    <div class="text-slate-500">[Hệ thống] Sẵn sàng kết nối ESP32-S3 N16R8 qua cổng USB-C...</div>
+                    <div class="text-slate-500">[Gợi ý] Nếu mạch tím không tự vào chế độ nạp, hãy giữ nút BOOT trên mạch, bấm nút RST rồi thả nút BOOT.</div>
+                </div>
+
+                <form id="serial-send-form" class="flex gap-2">
+                    <input type="text" id="input-serial-cmd" placeholder="Gửi lệnh tới ESP32-S3 qua Serial (VD: BRIGHTNESS 200, PING)..."
+                           class="code-font flex-grow min-w-0 px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-slate-200 text-xs outline-none focus:border-violet-500">
+                    <button type="submit" class="px-3.5 py-2 bg-violet-600 hover:bg-violet-700 text-white rounded-xl text-xs font-bold transition-all">
+                        Gửi
+                    </button>
+                </form>
+            </section>
+        </div>
+
+        <!-- RIGHT COLUMN (5/12): OLED 0.96" (128x64) IMAGE & VIDEO CONVERTER + LIVE PREVIEW -->
+        <div class="lg:col-span-5 flex flex-col gap-4 sm:gap-5">
+
+            <!-- OLED 0.96" Realistic Preview Card -->
+            <section class="bg-white dark:bg-slate-900 rounded-3xl p-4 sm:p-5 border border-slate-200/80 dark:border-slate-800 shadow-sm flex flex-col gap-4">
+                <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2.5">
+                        <div class="w-9 h-9 rounded-xl bg-cyan-100 dark:bg-cyan-950 text-cyan-600 dark:text-cyan-400 flex items-center justify-center">
+                            <i class="fa-solid fa-tv text-base"></i>
+                        </div>
+                        <div>
+                            <h2 class="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white">3. Màn hình OLED 0.96" (128×64)</h2>
+                            <p class="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">Xem trước pixel thực tế trước khi nạp vào ESP32-S3</p>
+                        </div>
+                    </div>
+
+                    <!-- OLED Phosphor Color Selector -->
+                    <select id="select-oled-color" title="Màu hiển thị module OLED 0.96 inch" class="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 outline-none">
+                        <option value="cyan">Xanh băng (Ice Blue)</option>
+                        <option value="white">Trắng (White)</option>
+                        <option value="dual">Vàng - Xanh (2 màu)</option>
+                    </select>
+                </div>
+
+                <!-- Realistic 0.96" OLED PCB Module Mockup -->
+                <div class="bg-gradient-to-b from-slate-800 to-slate-950 p-4 sm:p-5 rounded-2xl border-2 border-slate-700 shadow-inner flex flex-col items-center">
+                    <div class="w-full flex justify-between items-center text-[10px] font-mono text-slate-400 mb-2 px-1">
+                        <span>GND • VCC • SCL • SDA</span>
+                        <span class="text-cyan-400 font-bold">SSD1306 128×64</span>
+                    </div>
+                    <div class="w-full max-w-[340px] aspect-[2/1] bg-black rounded-lg p-1.5 border border-slate-700/90 shadow-[0_0_25px_rgba(34,211,238,0.18)] flex items-center justify-center">
+                        <canvas id="oled-preview-canvas" width="128" height="64" class="w-full h-full rounded"></canvas>
+                    </div>
+                    <div class="w-full flex items-center justify-between text-[11px] text-slate-400 mt-2.5 px-1">
+                        <span id="oled-media-status" class="font-mono">Chế độ: Logo mẫu ESP32-S3</span>
+                        <span id="oled-frame-counter" class="font-mono text-violet-400 font-bold">1 / 1 khung hình</span>
+                    </div>
+                </div>
+
+                <!-- Upload Image or Video Buttons -->
+                <div class="grid grid-cols-2 gap-2.5">
+                    <label class="touch-btn cursor-pointer p-3 rounded-2xl bg-violet-50 dark:bg-violet-950/40 hover:bg-violet-100 dark:hover:bg-violet-950/70 border border-violet-200 dark:border-violet-800/70 flex flex-col items-center justify-center text-center gap-1 transition-all">
+                        <i class="fa-regular fa-image text-violet-600 dark:text-violet-400 text-lg"></i>
+                        <span class="text-xs font-extrabold text-violet-900 dark:text-violet-200">Nạp Hình Ảnh</span>
+                        <span class="text-[10px] text-slate-500 dark:text-slate-400">PNG, JPG, WEBP, GIF</span>
+                        <input type="file" id="input-oled-image" accept="image/*" class="hidden">
+                    </label>
+
+                    <label class="touch-btn cursor-pointer p-3 rounded-2xl bg-cyan-50 dark:bg-cyan-950/40 hover:bg-cyan-100 dark:hover:bg-cyan-950/70 border border-cyan-200 dark:border-cyan-800/70 flex flex-col items-center justify-center text-center gap-1 transition-all">
+                        <i class="fa-solid fa-film text-cyan-600 dark:text-cyan-400 text-lg"></i>
+                        <span class="text-xs font-extrabold text-cyan-900 dark:text-cyan-200">Nạp Video Ngắn</span>
+                        <span class="text-[10px] text-slate-500 dark:text-slate-400">MP4, WEBM, MOV</span>
+                        <input type="file" id="input-oled-video" accept="video/*" class="hidden">
+                    </label>
+                </div>
+
+                <!-- Image / Video Threshold & Quality Adjustments -->
+                <div class="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
+                    <div>
+                        <div class="flex justify-between font-bold mb-1">
+                            <span class="text-slate-700 dark:text-slate-300">Độ tương phản / Ngưỡng sáng (Threshold)</span>
+                            <span id="threshold-value-label" class="font-mono text-violet-600 dark:text-violet-400">128</span>
+                        </div>
+                        <input type="range" id="range-threshold" min="15" max="240" value="128" class="w-full accent-violet-600 cursor-pointer">
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <div>
+                            <div class="flex justify-between font-bold mb-1">
+                                <span class="text-slate-700 dark:text-slate-300">Tốc độ Video (FPS)</span>
+                                <span id="fps-value-label" class="font-mono text-cyan-600 dark:text-cyan-400">10 FPS</span>
+                            </div>
+                            <input type="range" id="range-fps" min="4" max="20" value="10" class="w-full accent-cyan-600 cursor-pointer">
+                        </div>
+                        <div>
+                            <div class="flex justify-between font-bold mb-1">
+                                <span class="text-slate-700 dark:text-slate-300">Số khung tối đa</span>
+                                <span id="maxframes-value-label" class="font-mono text-emerald-600 dark:text-emerald-400">40</span>
+                            </div>
+                            <input type="range" id="range-max-frames" min="10" max="120" step="5" value="40" class="w-full accent-emerald-600 cursor-pointer">
+                        </div>
+                    </div>
+
+                    <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <label class="inline-flex items-center gap-2 font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
+                            <input type="checkbox" id="chk-dither" checked class="w-4 h-4 rounded accent-violet-600">
+                            <span>Làm mịn hạt (Dithering)</span>
+                        </label>
+                        <label class="inline-flex items-center gap-2 font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
+                            <input type="checkbox" id="chk-invert" class="w-4 h-4 rounded accent-violet-600">
+                            <span>Đảo màu (Âm bản)</span>
+                        </label>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Quick Wiring Guide for ESP32-S3 N16R8 Purple Board -->
+            <section class="bg-white dark:bg-slate-900 rounded-3xl p-4 sm:p-5 border border-slate-200/80 dark:border-slate-800 shadow-sm text-xs space-y-2.5">
+                <h3 class="font-extrabold text-slate-900 dark:text-white flex items-center gap-2 text-sm">
+                    <i class="fa-solid fa-diagram-project text-violet-500"></i>
+                    <span>Sơ đồ nối dây ESP32-S3 N16R8 &amp; OLED 0.96"</span>
+                </h3>
+                <div class="grid grid-cols-2 gap-2 font-mono text-[11px]">
+                    <div class="p-2 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700 flex justify-between">
+                        <span class="text-slate-500">OLED GND</span>
+                        <span class="font-bold text-slate-800 dark:text-slate-200">GND</span>
+                    </div>
+                    <div class="p-2 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700 flex justify-between">
+                        <span class="text-slate-500">OLED VCC</span>
+                        <span class="font-bold text-rose-500">3V3</span>
+                    </div>
+                    <div class="p-2 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700 flex justify-between">
+                        <span class="text-slate-500">OLED SDA</span>
+                        <span id="wiring-sda-label" class="font-bold text-violet-600 dark:text-violet-400">GPIO 8</span>
+                    </div>
+                    <div class="p-2 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700 flex justify-between">
+                        <span class="text-slate-500">OLED SCL</span>
+                        <span id="wiring-scl-label" class="font-bold text-cyan-600 dark:text-cyan-400">GPIO 9</span>
+                    </div>
+                </div>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                    <i class="fa-solid fa-circle-info text-violet-500 mr-1"></i>
+                    Trong Arduino IDE, chọn Board: <strong>ESP32S3 Dev Module</strong>, Flash Size: <strong>16MB (128Mb)</strong>, PSRAM: <strong>OPI PSRAM</strong>.
+                </p>
+            </section>
+        </div>
+
+    </main>
+
+    <!-- Hidden processing elements for Image/Video conversion -->
+    <canvas id="offscreen-canvas" width="128" height="64" class="hidden"></canvas>
+    <video id="offscreen-video" muted playsinline class="hidden"></video>
+
+    <!-- Main Application Logic (ES Module for esptool-js + Web Serial + OLED Bitmap Engine) -->
+    <script type="module">
+        // --- 1. THEME MANAGEMENT (LIGHT / DARK) ---
+        function applyTheme(theme) {
+            const isDark = theme === 'dark';
+            document.documentElement.classList.toggle('dark', isDark);
+            const icon = document.getElementById('theme-icon');
+            if (icon) {
+                icon.className = isDark ? 'fa-solid fa-sun text-sm sm:text-base' : 'fa-solid fa-moon text-sm sm:text-base';
+            }
+            const meta = document.querySelector('meta[name="theme-color"]');
+            if (meta) {
+                meta.setAttribute('content', isDark ? '#020617' : '#f8fafc');
+            }
+        }
+
+        const savedTheme = localStorage.getItem('esp32_flasher_theme');
+        if (savedTheme === 'dark' || savedTheme === 'light') {
+            applyTheme(savedTheme);
+        } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+            applyTheme('dark');
+        }
+
+        document.getElementById('btn-theme-toggle').addEventListener('click', () => {
+            const next = document.documentElement.classList.contains('dark') ? 'light' : 'dark';
+            applyTheme(next);
+            try { localStorage.setItem('esp32_flasher_theme', next); } catch (e) {}
+        });
+
+        // --- 2. TOAST & TERMINAL LOG HELPERS ---
+        let toastTimer = null;
+        function showToast(msg, type = 'info') {
+            const toast = document.getElementById('toast');
+            const icon = document.getElementById('toast-icon');
+            const text = document.getElementById('toast-message');
+            text.innerText = msg;
+
+            if (type === 'success') icon.className = 'fa-solid fa-circle-check text-emerald-400 shrink-0';
+            else if (type === 'error') icon.className = 'fa-solid fa-circle-exclamation text-rose-400 shrink-0';
+            else icon.className = 'fa-solid fa-circle-info text-violet-400 shrink-0';
+
+            toast.classList.remove('-translate-y-24', 'sm:translate-x-[120%]');
+            toast.classList.add('translate-y-0', 'sm:translate-x-0');
+
+            if (toastTimer) clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                toast.classList.add('-translate-y-24', 'sm:translate-x-[120%]');
+                toast.classList.remove('translate-y-0', 'sm:translate-x-0');
+            }, 3500);
+        }
+
+        const terminalEl = document.getElementById('serial-terminal-output');
+        function appendTerminalLog(text, colorClass = 'text-slate-300') {
+            const line = document.createElement('div');
+            line.className = colorClass;
+            line.textContent = text;
+            terminalEl.appendChild(line);
+            terminalEl.scrollTop = terminalEl.scrollHeight;
+        }
+
+        document.getElementById('btn-clear-terminal').addEventListener('click', () => {
+            terminalEl.innerHTML = '<div class="text-slate-500">[Hệ thống] Đã xóa nhật ký.</div>';
+        });
+
+        // Check Web Serial API Availability
+        if (!('serial' in navigator)) {
+            document.getElementById('serial-unsupported-banner').classList.remove('hidden');
+        }
+
+        // --- 3. APPLICATION STATE ---
+        const appState = {
+            port: null,
+            transport: null,
+            espLoader: null,
+            isFlasherConnected: false,
+            isMonitorOpen: false,
+            monitorReader: null,
+            isStreaming: false,
+            binFileBuffer: null,
+            binFileName: '',
+            // OLED Frames Data: Array of Uint8Array(1024) in SSD1306 horizontal byte layout
+            oledFrames: [],
+            oledFps: 10,
+            mediaMode: 'sample', // 'sample' | 'image' | 'video'
+            mediaName: 'Logo mẫu ESP32-S3',
+            sourceImageObj: null,
+            sourceVideoFile: null,
+            previewTimer: null,
+            previewFrameIndex: 0
+        };
+
+        // --- 4. OLED 0.96" (128x64) BITMAP CONVERTER & SIMULATOR ---
+        const previewCanvas = document.getElementById('oled-preview-canvas');
+        const previewCtx = previewCanvas.getContext('2d');
+        const offscreenCanvas = document.getElementById('offscreen-canvas');
+        const offscreenCtx = offscreenCanvas.getContext('2d', { willReadFrequently: true });
+
+        // Convert RGBA ImageData (128x64) to 1024-byte Adafruit_SSD1306 Horizontal Bitmap
+        function imageDataToSSD1306Buffer(imgData, threshold, useDither, invert) {
+            const w = 128;
+            const h = 64;
+            const gray = new Float32Array(w * h);
+
+            for (let i = 0; i < w * h; i++) {
+                const r = imgData.data[i * 4];
+                const g = imgData.data[i * 4 + 1];
+                const b = imgData.data[i * 4 + 2];
+                const a = imgData.data[i * 4 + 3] / 255;
+                // Alpha composite onto black background
+                const lum = (0.299 * r + 0.587 * g + 0.114 * b) * a;
+                gray[i] = invert ? (255 - lum) : lum;
+            }
+
+            const mono = new Uint8Array(w * h);
+
+            for (let y = 0; y < h; y++) {
+                for (let x = 0; x < w; x++) {
+                    const idx = y * w + x;
+                    const oldPixel = gray[idx];
+                    const newPixel = oldPixel >= threshold ? 255 : 0;
+                    mono[idx] = newPixel ? 1 : 0;
+
+                    if (useDither) {
+                        const err = oldPixel - newPixel;
+                        if (x + 1 < w) gray[idx + 1] += err * (7 / 16);
+                        if (y + 1 < h) {
+                            if (x > 0) gray[idx + w - 1] += err * (3 / 16);
+                            gray[idx + w] += err * (5 / 16);
+                            if (x + 1 < w) gray[idx + w + 1] += err * (1 / 16);
+                        }
+                    }
+                }
+            }
+
+            // Pack into 1024 bytes (16 bytes per row * 64 rows, MSB first)
+            const packed = new Uint8Array(1024);
+            for (let y = 0; y < h; y++) {
+                for (let x = 0; x < w; x++) {
+                    if (mono[y * w + x]) {
+                        const byteIndex = y * 16 + (x >> 3);
+                        packed[byteIndex] |= (0x80 >> (x & 7));
+                    }
+                }
+            }
+            return packed;
+        }
+
+        // Render a 1024-byte SSD1306 buffer onto the realistic 0.96" OLED preview canvas
+        function renderSSD1306BufferToPreview(buffer) {
+            if (!buffer || buffer.length < 1024) return;
+            const colorMode = document.getElementById('select-oled-color').value;
+            const img = previewCtx.createImageData(128, 64);
+
+            for (let y = 0; y < 64; y++) {
+                for (let x = 0; x < 128; x++) {
+                    const byteIndex = y * 16 + (x >> 3);
+                    const bitOn = (buffer[byteIndex] & (0x80 >> (x & 7))) !== 0;
+                    const pIdx = (y * 128 + x) * 4;
+
+                    if (!bitOn) {
+                        img.data[pIdx] = 5;
+                        img.data[pIdx + 1] = 8;
+                        img.data[pIdx + 2] = 14;
+                        img.data[pIdx + 3] = 255;
+                    } else if (colorMode === 'white') {
+                        img.data[pIdx] = 240;
+                        img.data[pIdx + 1] = 248;
+                        img.data[pIdx + 2] = 255;
+                        img.data[pIdx + 3] = 255;
+                    } else if (colorMode === 'dual' && y < 16) {
+                        // Top 16 rows Yellow on dual-color 0.96" OLED modules
+                        img.data[pIdx] = 255;
+                        img.data[pIdx + 1] = 214;
+                        img.data[pIdx + 2] = 10;
+                        img.data[pIdx + 3] = 255;
+                    } else {
+                        // Classic Ice Blue OLED phosphor
+                        img.data[pIdx] = 34;
+                        img.data[pIdx + 1] = 211;
+                        img.data[pIdx + 2] = 238;
+                        img.data[pIdx + 3] = 255;
+                    }
+                }
+            }
+            previewCtx.putImageData(img, 0, 0);
+        }
+
+        function startOledPreviewPlayback() {
+            if (appState.previewTimer) clearInterval(appState.previewTimer);
+            appState.previewFrameIndex = 0;
+
+            const updateFrame = () => {
+                const total = appState.oledFrames.length;
+                if (total === 0) return;
+                const idx = appState.previewFrameIndex % total;
+                renderSSD1306BufferToPreview(appState.oledFrames[idx]);
+                document.getElementById('oled-frame-counter').innerText = `${idx + 1} / ${total} khung hình`;
+                appState.previewFrameIndex = (idx + 1) % total;
+            };
+
+            updateFrame();
+            if (appState.oledFrames.length > 1) {
+                const intervalMs = Math.max(45, Math.round(1000 / appState.oledFps));
+                appState.previewTimer = setInterval(updateFrame, intervalMs);
+            }
+        }
+
+        // Create default welcome graphic for 0.96" OLED
+        function buildDefaultSampleFrame() {
+            offscreenCtx.fillStyle = '#000000';
+            offscreenCtx.fillRect(0, 0, 128, 64);
+
+            offscreenCtx.strokeStyle = '#ffffff';
+            offscreenCtx.lineWidth = 2;
+            offscreenCtx.strokeRect(2, 2, 124, 60);
+
+            offscreenCtx.fillStyle = '#ffffff';
+            offscreenCtx.font = 'bold 12px monospace';
+            offscreenCtx.textAlign = 'center';
+            offscreenCtx.fillText('ESP32-S3 N16R8', 64, 24);
+
+            offscreenCtx.font = '10px monospace';
+            offscreenCtx.fillText('OLED 0.96" READY!', 64, 41);
+            offscreenCtx.fillText('USB-C CONNECTED', 64, 54);
+
+            const imgData = offscreenCtx.getImageData(0, 0, 128, 64);
+            const buf = imageDataToSSD1306Buffer(imgData, 128, false, false);
+            appState.oledFrames = [buf];
+            appState.mediaMode = 'sample';
+            appState.mediaName = 'Logo mẫu ESP32-S3';
+            document.getElementById('oled-media-status').innerText = 'Chế độ: Logo mẫu ESP32-S3';
+            startOledPreviewPlayback();
+        }
+
+        function processLoadedImage() {
+            if (!appState.sourceImageObj) return;
+            const img = appState.sourceImageObj;
+            const threshold = Number(document.getElementById('range-threshold').value);
+            const useDither = document.getElementById('chk-dither').checked;
+            const invert = document.getElementById('chk-invert').checked;
+
+            offscreenCtx.fillStyle = '#000000';
+            offscreenCtx.fillRect(0, 0, 128, 64);
+
+            // Fit aspect ratio cleanly inside 128x64
+            const scale = Math.min(128 / img.width, 64 / img.height);
+            const drawW = Math.round(img.width * scale);
+            const drawH = Math.round(img.height * scale);
+            const offsetX = Math.floor((128 - drawW) / 2);
+            const offsetY = Math.floor((64 - drawH) / 2);
+
+            offscreenCtx.drawImage(img, offsetX, offsetY, drawW, drawH);
+            const imgData = offscreenCtx.getImageData(0, 0, 128, 64);
+            const packed = imageDataToSSD1306Buffer(imgData, threshold, useDither, invert);
+
+            appState.oledFrames = [packed];
+            startOledPreviewPlayback();
+            generateAndSetCppCode();
+        }
+
+        async function processLoadedVideo(file) {
+            if (!file) return;
+            const videoEl = document.getElementById('offscreen-video');
+            const fps = Number(document.getElementById('range-fps').value);
+            const maxFrames = Number(document.getElementById('range-max-frames').value);
+            const threshold = Number(document.getElementById('range-threshold').value);
+            const useDither = document.getElementById('chk-dither').checked;
+            const invert = document.getElementById('chk-invert').checked;
+
+            appState.oledFps = fps;
+            const objectUrl = URL.createObjectURL(file);
+            videoEl.src = objectUrl;
+
+            showToast('Đang trích xuất khung hình video sang chuẩn OLED 128×64...', 'info');
+
+            await new Promise((resolve, reject) => {
+                videoEl.onloadedmetadata = () => resolve();
+                videoEl.onerror = () => reject(new Error('Không đọc được định dạng video này'));
+            });
+
+            const duration = Math.min(videoEl.duration || 3, maxFrames / fps);
+            const totalFrames = Math.max(1, Math.min(maxFrames, Math.floor(duration * fps)));
+            const extractedFrames = [];
+
+            const scale = Math.min(128 / (videoEl.videoWidth || 128), 64 / (videoEl.videoHeight || 64));
+            const drawW = Math.round((videoEl.videoWidth || 128) * scale);
+            const drawH = Math.round((videoEl.videoHeight || 64) * scale);
+            const offsetX = Math.floor((128 - drawW) / 2);
+            const offsetY = Math.floor((64 - drawH) / 2);
+
+            for (let i = 0; i < totalFrames; i++) {
+                const targetTime = Math.min(videoEl.duration - 0.02, i / fps);
+                videoEl.currentTime = Math.max(0, targetTime);
+                await new Promise(res => {
+                    const onSeeked = () => {
+                        videoEl.removeEventListener('seeked', onSeeked);
+                        res();
+                    };
+                    videoEl.addEventListener('seeked', onSeeked);
+                });
+
+                offscreenCtx.fillStyle = '#000000';
+                offscreenCtx.fillRect(0, 0, 128, 64);
+                offscreenCtx.drawImage(videoEl, offsetX, offsetY, drawW, drawH);
+
+                const imgData = offscreenCtx.getImageData(0, 0, 128, 64);
+                extractedFrames.push(imageDataToSSD1306Buffer(imgData, threshold, useDither, invert));
+            }
+
+            URL.revokeObjectURL(objectUrl);
+            appState.oledFrames = extractedFrames;
+            appState.mediaMode = 'video';
+            appState.mediaName = file.name;
+            document.getElementById('oled-media-status').innerText = `Video: ${file.name} (${extractedFrames.length} khung)`;
+            startOledPreviewPlayback();
+            generateAndSetCppCode();
+            showToast(`Đã chuyển đổi xong ${extractedFrames.length} khung hình video cho OLED 0.96"!`, 'success');
+        }
+
+        // Image & Video File Input Listeners
+        document.getElementById('input-oled-image').addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                const img = new Image();
+                img.onload = () => {
+                    appState.sourceImageObj = img;
+                    appState.sourceVideoFile = null;
+                    appState.mediaMode = 'image';
+                    appState.mediaName = file.name;
+                    document.getElementById('oled-media-status').innerText = `Ảnh: ${file.name}`;
+                    processLoadedImage();
+                    showToast(`Đã chuyển ảnh "${file.name}" sang OLED 128×64 & cập nhật code C++!`, 'success');
+                };
+                img.src = ev.target.result;
+            };
+            reader.readAsDataURL(file);
+        });
+
+        document.getElementById('input-oled-video').addEventListener('change', async (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            appState.sourceVideoFile = file;
+            appState.sourceImageObj = null;
+            try {
+                await processLoadedVideo(file);
+            } catch (err) {
+                showToast('Không thể đọc video này. Hãy thử file MP4/WEBM ngắn hơn!', 'error');
+            }
+        });
+
+        // Threshold / Dither / Invert / Color Controls
+        document.getElementById('range-threshold').addEventListener('input', (e) => {
+            document.getElementById('threshold-value-label').innerText = e.target.value;
+            if (appState.mediaMode === 'image') processLoadedImage();
+        });
+
+        document.getElementById('range-threshold').addEventListener('change', () => {
+            if (appState.mediaMode === 'video' && appState.sourceVideoFile) {
+                processLoadedVideo(appState.sourceVideoFile);
+            }
+        });
+
+        document.getElementById('range-fps').addEventListener('input', (e) => {
+            const fps = Number(e.target.value);
+            document.getElementById('fps-value-label').innerText = `${fps} FPS`;
+            appState.oledFps = fps;
+            if (appState.oledFrames.length > 1) {
+                startOledPreviewPlayback();
+                generateAndSetCppCode();
+            }
+        });
+
+        document.getElementById('range-max-frames').addEventListener('input', (e) => {
+            document.getElementById('maxframes-value-label').innerText = e.target.value;
+        });
+
+        document.getElementById('range-max-frames').addEventListener('change', () => {
+            if (appState.mediaMode === 'video' && appState.sourceVideoFile) {
+                processLoadedVideo(appState.sourceVideoFile);
+            }
+        });
+
+        document.getElementById('chk-dither').addEventListener('change', () => {
+            if (appState.mediaMode === 'image') processLoadedImage();
+            else if (appState.mediaMode === 'video' && appState.sourceVideoFile) processLoadedVideo(appState.sourceVideoFile);
+        });
+
+        document.getElementById('chk-invert').addEventListener('change', () => {
+            if (appState.mediaMode === 'image') processLoadedImage();
+            else if (appState.mediaMode === 'video' && appState.sourceVideoFile) processLoadedVideo(appState.sourceVideoFile);
+        });
+
+        document.getElementById('select-oled-color').addEventListener('change', () => {
+            startOledPreviewPlayback();
+        });
+
+        // --- 5. C++ CODE GENERATOR FOR ESP32-S3 N16R8 + OLED 0.96" ---
+        function formatBufferAsCHex(buffer) {
+            const lines = [];
+            for (let row = 0; row < 64; row++) {
+                const bytes = [];
+                for (let col = 0; col < 16; col++) {
+                    const hex = buffer[row * 16 + col].toString(16).padStart(2, '0');
+                    bytes.push(`0x${hex}`);
+                }
+                lines.push('  ' + bytes.join(', ') + (row < 63 ? ',' : ''));
+            }
+            return lines.join('\n');
+        }
+
+        function generateAndSetCppCode() {
+            const sdaPin = Number(document.getElementById('input-sda-pin').value) || 8;
+            const sclPin = Number(document.getElementById('input-scl-pin').value) || 9;
+            const frames = appState.oledFrames.length > 0 ? appState.oledFrames : [];
+            const frameCount = frames.length;
+            const frameDelayMs = Math.max(40, Math.round(1000 / (appState.oledFps || 10)));
+
+            const framesCodeBlocks = frames.map((buf, index) => {
+                return `  // Khung hình ${index + 1}/${frameCount}\n  {\n${formatBufferAsCHex(buf)}\n  }${index < frameCount - 1 ? ',' : ''}`;
+            }).join('\n');
+
+            const cppSource = `/*
+ * Dự án: ESP32-S3 N16R8 (Mạch tím) + Màn hình OLED 0.96 inch (SSD1306 128x64)
+ * Nguồn dữ liệu: ${appState.mediaName} (${frameCount} khung hình)
+ * Thư viện cần cài trong Arduino IDE:
+ *   1. Adafruit GFX Library
+ *   2. Adafruit SSD1306
+ * Cấu hình Board: ESP32S3 Dev Module | Flash: 16MB | PSRAM: OPI PSRAM
+ */
+
+#include <Wire.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_SSD1306.h>
+
+#define SCREEN_WIDTH 128
+#define SCREEN_HEIGHT 64
+#define OLED_RESET    -1
+#define OLED_I2C_ADDR 0x3C
+
+// Chân I2C trên mạch ESP32-S3 N16R8 (có thể đổi trên web)
+#define I2C_SDA_PIN ${sdaPin}
+#define I2C_SCL_PIN ${sclPin}
+
+Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET);
+
+const int TOTAL_FRAMES = ${frameCount};
+const int FRAME_DELAY_MS = ${frameDelayMs};
+
+// Dữ liệu Ảnh / Video 1-bit lưu trong bộ nhớ Flash 16MB (PROGMEM)
+const unsigned char PROGMEM oled_frames[TOTAL_FRAMES][1024] = {
+${framesCodeBlocks}
+};
+
+// Bộ đệm nhận khung hình trực tiếp qua cổng USB-C Serial (Header: 0xAA 0x55 + 1024 bytes)
+uint8_t liveUsbBuffer[1024];
+bool isLiveUsbMode = false;
+int currentFrame = 0;
+unsigned long lastFrameTime = 0;
+
+void setup() {
+  Serial.begin(921600);
+  Wire.begin(I2C_SDA_PIN, I2C_SCL_PIN);
+  Wire.setClock(400000); // Tăng tốc I2C lên 400kHz giúp video OLED mượt mà
+
+  if (!display.begin(SSD1306_SWITCHCAPVCC, OLED_I2C_ADDR)) {
+    Serial.println(F("[LOI] Khong tim thay man hinh OLED 0.96 inch tai dia chi 0x3C!"));
+    while (true) { delay(100); }
+  }
+
+  Serial.println(F("[OK] ESP32-S3 N16R8 da khoi dong OLED 0.96 inch thanh cong!"));
+  display.clearDisplay();
+  display.drawBitmap(0, 0, oled_frames[0], SCREEN_WIDTH, SCREEN_HEIGHT, SSD1306_WHITE);
+  display.display();
+}
+
+void checkUsbSerialCommands() {
+  while (Serial.available() >= 2) {
+    if (Serial.peek() == 0xAA) {
+      Serial.read();
+      if (Serial.peek() == 0x55) {
+        Serial.read();
+        size_t bytesRead = Serial.readBytes((char*)liveUsbBuffer, 1024);
+        if (bytesRead == 1024) {
+          isLiveUsbMode = true;
+          display.clearDisplay();
+          display.drawBitmap(0, 0, liveUsbBuffer, SCREEN_WIDTH, SCREEN_HEIGHT, SSD1306_WHITE);
+          display.display();
+        }
+      }
+    } else {
+      String cmd = Serial.readStringUntil('\\n');
+      cmd.trim();
+      if (cmd == "PING") {
+        Serial.println("PONG_ESP32_S3_N16R8");
+      } else if (cmd == "FLASH_MODE") {
+        isLiveUsbMode = false;
+        Serial.println("Da quay lai phat tu bo nho Flash!");
+      }
+    }
+  }
+}
+
+void loop() {
+  checkUsbSerialCommands();
+
+  if (!isLiveUsbMode && TOTAL_FRAMES > 1) {
+    unsigned long now = millis();
+    if (now - lastFrameTime >= FRAME_DELAY_MS) {
+      lastFrameTime = now;
+      display.clearDisplay();
+      display.drawBitmap(0, 0, oled_frames[currentFrame], SCREEN_WIDTH, SCREEN_HEIGHT, SSD1306_WHITE);
+      display.display();
+      currentFrame = (currentFrame + 1) % TOTAL_FRAMES;
+    }
+  }
+}
+`;
+            const editor = document.getElementById('cpp-code-editor');
+            editor.value = cppSource;
+            updateCppStats();
+        }
+
+        function updateCppStats() {
+            const text = document.getElementById('cpp-code-editor').value;
+            const lines = text.split('\n').length;
+            const flashKb = ((appState.oledFrames.length * 1024) / 1024).toFixed(1);
+            document.getElementById('cpp-stats-label').innerText = `${lines} dòng • ${flashKb} KB OLED`;
+        }
+
+        document.getElementById('cpp-code-editor').addEventListener('input', updateCppStats);
+
+        document.getElementById('input-sda-pin').addEventListener('change', (e) => {
+            document.getElementById('wiring-sda-label').innerText = `GPIO ${e.target.value}`;
+            generateAndSetCppCode();
+        });
+
+        document.getElementById('input-scl-pin').addEventListener('change', (e) => {
+            document.getElementById('wiring-scl-label').innerText = `GPIO ${e.target.value}`;
+            generateAndSetCppCode();
+        });
+
+        document.getElementById('btn-regenerate-cpp').addEventListener('click', () => {
+            generateAndSetCppCode();
+            showToast('Đã cập nhật mã C++ theo ảnh/video & chân GPIO mới nhất!', 'success');
+        });
+
+        // Open existing .cpp / .ino file into editor
+        document.getElementById('input-open-cpp').addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                document.getElementById('cpp-code-editor').value = ev.target.result;
+                document.getElementById('cpp-filename-label').innerText = file.name;
+                updateCppStats();
+                showToast(`Đã mở file "${file.name}" vào trình soạn thảo!`, 'success');
+            };
+            reader.readAsText(file);
+        });
+
+        // Copy C++ Code (with document.execCommand fallback)
+        document.getElementById('btn-copy-cpp').addEventListener('click', () => {
+            const editor = document.getElementById('cpp-code-editor');
+            const code = editor.value;
+            const fallbackCopy = () => {
+                editor.select();
+                try {
+                    document.execCommand('copy');
+                    showToast('Đã sao chép toàn bộ mã C++!', 'success');
+                } catch (e) {
+                    showToast('Không thể tự động sao chép, hãy nhấn Ctrl+A và Ctrl+C!', 'error');
+                }
+            };
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(code)
+                    .then(() => showToast('Đã sao chép toàn bộ mã C++!', 'success'))
+                    .catch(fallbackCopy);
+            } else {
+                fallbackCopy();
+            }
+        });
+
+        // Download .ino file
+        document.getElementById('btn-download-ino').addEventListener('click', () => {
+            const code = document.getElementById('cpp-code-editor').value;
+            const blob = new Blob([code], { type: 'text/plain;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'esp32s3_n16r8_oled.ino';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            showToast('Đã tải xuống file esp32s3_n16r8_oled.ino!', 'success');
+        });
+
+        // Switch Tabs: C++ Editor vs .BIN Firmware Flasher
+        const tabCpp = document.getElementById('tab-cpp-editor');
+        const tabBin = document.getElementById('tab-bin-flasher');
+        const panelCpp = document.getElementById('panel-cpp-editor');
+        const panelBin = document.getElementById('panel-bin-flasher');
+
+        tabCpp.addEventListener('click', () => {
+            tabCpp.className = 'px-3 py-1.5 rounded-lg bg-white dark:bg-slate-700 text-violet-700 dark:text-violet-300 shadow-sm transition-all';
+            tabBin.className = 'px-3 py-1.5 rounded-lg text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-all';
+            panelCpp.classList.remove('hidden');
+            panelBin.classList.add('hidden');
+        });
+
+        tabBin.addEventListener('click', () => {
+            tabBin.className = 'px-3 py-1.5 rounded-lg bg-white dark:bg-slate-700 text-violet-700 dark:text-violet-300 shadow-sm transition-all';
+            tabCpp.className = 'px-3 py-1.5 rounded-lg text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-all';
+            panelBin.classList.remove('hidden');
+            panelCpp.classList.add('hidden');
+        });
+
+        // --- 6. ESP32-S3 USB-C FLASHER (ESPTOOL-JS) & SERIAL STREAMING ---
+        function setUsbStatusUI(connected, labelText) {
+            const dot = document.getElementById('usb-status-dot');
+            const text = document.getElementById('usb-status-text');
+            const disconnectBtn = document.getElementById('btn-disconnect-usb');
+            text.innerText = labelText;
+
+            if (connected) {
+                dot.className = 'w-2 h-2 rounded-full bg-emerald-500 animate-pulse';
+                disconnectBtn.classList.remove('hidden');
+            } else {
+                dot.className = 'w-2 h-2 rounded-full bg-slate-400';
+                disconnectBtn.classList.add('hidden');
+                document.getElementById('chip-info-bar').classList.add('hidden');
+            }
+        }
+
+        function uint8ArrayToBinaryString(uint8Arr) {
+            let result = '';
+            const chunkSize = 0x8000;
+            for (let i = 0; i < uint8Arr.length; i += chunkSize) {
+                result += String.fromCharCode.apply(null, uint8Arr.subarray(i, i + chunkSize));
+            }
+            return result;
+        }
+
+        // Connect to ESP32-S3 Bootloader via esptool-js over USB-C
+        document.getElementById('btn-connect-flasher').addEventListener('click', async () => {
+            if (!('serial' in navigator)) {
+                showToast('Trình duyệt không hỗ trợ Web Serial! Hãy dùng Chrome hoặc Edge.', 'error');
+                return;
+            }
+
+            try {
+                await disconnectAllUsbModes();
+                appendTerminalLog('[USB-C] Đang mở hộp thoại chọn cổng ESP32-S3...', 'text-violet-400');
+
+                const port = await navigator.serial.requestPort();
+                appState.port = port;
+
+                const baudrate = Number(document.getElementById('select-baudrate').value) || 921600;
+                appendTerminalLog(`[USB-C] Đang tải giao thức esptool-js & đồng bộ chip ở tốc độ ${baudrate} baud...`, 'text-cyan-400');
+
+                const { ESPLoader, Transport } = await import('https://esm.sh/esptool-js@0.4.5');
+                const transport = new Transport(port, true);
+                appState.transport = transport;
+
+                const espTerminal = {
+                    clean() {},
+                    writeLine(data) { appendTerminalLog(data, 'text-slate-300'); },
+                    write(data) {
+                        if (data && data.trim()) appendTerminalLog(data.trim(), 'text-slate-400');
+                    }
+                };
+
+                const loader = new ESPLoader({
+                    transport,
+                    baudrate,
+                    terminal: espTerminal
+                });
+                appState.espLoader = loader;
+
+                const chipDesc = await loader.main();
+                appState.isFlasherConnected = true;
+
+                setUsbStatusUI(true, 'Đã kết nối ESP32-S3');
+                document.getElementById('chip-info-bar').classList.remove('hidden');
+                document.getElementById('chip-name-label').innerText = `${chipDesc} • Sẵn sàng nạp Flash`;
+
+                try {
+                    const mac = await loader.chip.readMac(loader);
+                    document.getElementById('chip-mac-label').innerText = `MAC: ${mac}`;
+                } catch (e) {}
+
+                // Switch automatically to .BIN flasher tab so user can flash immediately
+                tabBin.click();
+                showToast(`Đã kết nối thành công với ${chipDesc}!`, 'success');
+            } catch (err) {
+                appendTerminalLog(`[Lỗi kết nối] ${err.message || err}`, 'text-rose-400');
+                showToast('Không thể kết nối Bootloader ESP32-S3. Thử giữ nút BOOT + nhấn RST rồi kết nối lại nhé!', 'error');
+            }
+        });
+
+        // Select .BIN firmware file
+        document.getElementById('input-bin-file').addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                appState.binFileBuffer = new Uint8Array(ev.target.result);
+                appState.binFileName = file.name;
+                const infoEl = document.getElementById('selected-bin-info');
+                infoEl.classList.remove('hidden');
+                infoEl.innerText = `${file.name} (${(appState.binFileBuffer.length / 1024).toFixed(1)} KB)`;
+                appendTerminalLog(`[Firmware] Đã nạp tệp ${file.name} (${appState.binFileBuffer.length} bytes)`, 'text-emerald-400');
+            };
+            reader.readAsArrayBuffer(file);
+        });
+
+        // Flash .BIN file to ESP32-S3 over USB-C
+        document.getElementById('btn-start-flash-bin').addEventListener('click', async () => {
+            if (!appState.isFlasherConnected || !appState.espLoader) {
+                showToast('Hãy bấm nút "Kết nối nạp Firmware" ở trên trước khi nạp file .bin!', 'info');
+                return;
+            }
+            if (!appState.binFileBuffer) {
+                showToast('Bạn chưa chọn file Firmware (.bin)!', 'error');
+                return;
+            }
+
+            const flashBtn = document.getElementById('btn-start-flash-bin');
+            const progressBox = document.getElementById('flash-progress-box');
+            const progressBar = document.getElementById('flash-progress-bar');
+            const progressPercent = document.getElementById('flash-progress-percent');
+            const progressLabel = document.getElementById('flash-progress-label');
+
+            flashBtn.disabled = true;
+            progressBox.classList.remove('hidden');
+            progressBar.style.width = '0%';
+            progressPercent.innerText = '0%';
+
+            try {
+                const address = parseInt(document.getElementById('select-flash-addr').value, 16);
+                const eraseAll = document.getElementById('chk-erase-flash').checked;
+                const binaryData = uint8ArrayToBinaryString(appState.binFileBuffer);
+
+                appendTerminalLog(`[Nạp Flash] Bắt đầu ghi ${appState.binFileName} tại địa chỉ 0x${address.toString(16)}...`, 'text-amber-400');
+
+                await appState.espLoader.writeFlash({
+                    fileArray: [{ data: binaryData, address }],
+                    flashSize: 'keep',
+                    flashMode: 'keep',
+                    flashFreq: 'keep',
+                    eraseAll,
+                    compress: true,
+                    reportProgress: (fileIndex, written, total) => {
+                        const pct = Math.min(100, Math.round((written / total) * 100));
+                        progressBar.style.width = `${pct}%`;
+                        progressPercent.innerText = `${pct}%`;
+                        progressLabel.innerText = `Đang ghi Flash (${Math.round(written / 1024)} / ${Math.round(total / 1024)} KB)...`;
+                    }
+                });
+
+                progressLabel.innerText = 'Nạp hoàn tất! Đang khởi động lại ESP32-S3...';
+                appendTerminalLog('[Thành công] Đã nạp xong Firmware vào ESP32-S3 N16R8! Đang Reset mạch...', 'text-emerald-400');
+
+                // Hard reset ESP32-S3 to run newly flashed firmware
+                if (appState.transport) {
+                    await appState.transport.setDTR(false);
+                    await appState.transport.setRTS(true);
+                    await new Promise(r => setTimeout(r, 120));
+                    await appState.transport.setRTS(false);
+                }
+
+                showToast('Nạp code vào ESP32-S3 N16R8 thành công! Màn hình OLED đang khởi chạy.', 'success');
+            } catch (err) {
+                appendTerminalLog(`[Lỗi nạp Flash] ${err.message || err}`, 'text-rose-400');
+                showToast('Có lỗi trong quá trình nạp Flash. Hãy kiểm tra dây USB-C và thử lại!', 'error');
+            } finally {
+                flashBtn.disabled = false;
+            }
+        });
+
+        // --- 7. SERIAL MONITOR & LIVE USB-C OLED STREAMING ---
+        async function openSerialMonitorPort() {
+            if (!('serial' in navigator)) {
+                showToast('Trình duyệt không hỗ trợ Web Serial API!', 'error');
+                return false;
+            }
+            if (appState.isMonitorOpen && appState.port && appState.port.writable) {
+                return true;
+            }
+
+            await disconnectAllUsbModes();
+            const port = await navigator.serial.requestPort();
+            const baudRate = Number(document.getElementById('select-baudrate').value) || 921600;
+            await port.open({ baudRate });
+
+            appState.port = port;
+            appState.isMonitorOpen = true;
+            setUsbStatusUI(true, `Serial USB-C (${baudRate})`);
+            document.getElementById('serial-monitor-btn-text').innerText = 'Đang chạy Serial';
+
+            // Background read loop for Serial Monitor
+            (async () => {
+                const decoder = new TextDecoder();
+                try {
+                    while (appState.port && appState.port.readable && appState.isMonitorOpen) {
+                        const reader = appState.port.readable.getReader();
+                        appState.monitorReader = reader;
+                        try {
+                            while (true) {
+                                const { value, done } = await reader.read();
+                                if (done) break;
+                                if (value) {
+                                    const text = decoder.decode(value);
+                                    text.split(/\r?\n/).forEach(line => {
+                                        if (line.trim()) appendTerminalLog(`[ESP32] ${line}`, 'text-cyan-300');
+                                    });
+                                }
+                            }
+                        } finally {
+                            reader.releaseLock();
+                            appState.monitorReader = null;
+                        }
+                    }
+                } catch (e) {}
+            })();
+
+            return true;
+        }
+
+        document.getElementById('btn-open-serial-monitor').addEventListener('click', async () => {
+            try {
+                const ok = await openSerialMonitorPort();
+                if (ok) {
+                    appendTerminalLog('[Serial Monitor] Đã mở cổng giao tiếp USB-C với ESP32-S3.', 'text-emerald-400');
+                    showToast('Đã kết nối Serial Monitor USB-C!', 'success');
+                }
+            } catch (err) {
+                appendTerminalLog(`[Lỗi Serial] ${err.message || err}`, 'text-rose-400');
+            }
+        });
+
+        document.getElementById('serial-send-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const input = document.getElementById('input-serial-cmd');
+            const cmd = input.value.trim();
+            if (!cmd) return;
+
+            try {
+                const ok = await openSerialMonitorPort();
+                if (!ok || !appState.port || !appState.port.writable) return;
+
+                const writer = appState.port.writable.getWriter();
+                await writer.write(new TextEncoder().encode(cmd + '\n'));
+                writer.releaseLock();
+
+                appendTerminalLog(`> ${cmd}`, 'text-amber-300');
+                input.value = '';
+            } catch (err) {
+                showToast('Không thể gửi lệnh qua Serial USB-C!', 'error');
+            }
+        });
+
+        // Stream Image / Video Frames Directly Over USB-C to OLED 0.96"
+        document.getElementById('btn-stream-to-esp32').addEventListener('click', async () => {
+            if (appState.oledFrames.length === 0) return;
+
+            if (appState.isStreaming) {
+                appState.isStreaming = false;
+                showToast('Đã dừng truyền trực tiếp lên OLED.', 'info');
+                return;
+            }
+
+            try {
+                const ok = await openSerialMonitorPort();
+                if (!ok || !appState.port || !appState.port.writable) return;
+
+                const frames = appState.oledFrames;
+                const delayMs = Math.max(45, Math.round(1000 / appState.oledFps));
+                appState.isStreaming = true;
+
+                appendTerminalLog(`[OLED Stream] Đang gửi ${frames.length} khung hình lên OLED 0.96" qua USB-C...`, 'text-violet-400');
+                showToast(`Đang đẩy ${frames.length} khung hình lên OLED qua USB-C!`, 'success');
+
+                const header = new Uint8Array([0xAA, 0x55]);
+                const loops = frames.length === 1 ? 1 : 3;
+
+                for (let l = 0; l < loops && appState.isStreaming; l++) {
+                    for (let i = 0; i < frames.length && appState.isStreaming; i++) {
+                        const packet = new Uint8Array(1026);
+                        packet.set(header, 0);
+                        packet.set(frames[i], 2);
+
+                        const writer = appState.port.writable.getWriter();
+                        await writer.write(packet);
+                        writer.releaseLock();
+
+                        if (frames.length > 1) {
+                            await new Promise(r => setTimeout(r, delayMs));
+                        }
+                    }
+                }
+                appState.isStreaming = false;
+            } catch (err) {
+                appState.isStreaming = false;
+                appendTerminalLog(`[Lỗi Stream OLED] ${err.message || err}`, 'text-rose-400');
+                showToast('Lỗi khi gửi dữ liệu lên OLED qua USB-C!', 'error');
+            }
+        });
+
+        async function disconnectAllUsbModes() {
+            appState.isStreaming = false;
+            appState.isFlasherConnected = false;
+            appState.isMonitorOpen = false;
+            document.getElementById('serial-monitor-btn-text').innerText = 'Mở Serial Monitor';
+
+            if (appState.monitorReader) {
+                try { await appState.monitorReader.cancel(); } catch (e) {}
+                appState.monitorReader = null;
+            }
+            if (appState.transport) {
+                try { await appState.transport.disconnect(); } catch (e) {}
+                appState.transport = null;
+                appState.espLoader = null;
+            }
+            if (appState.port) {
+                try { await appState.port.close(); } catch (e) {}
+                appState.port = null;
+            }
+            setUsbStatusUI(false, 'Chưa cắm USB-C');
+        }
+
+        document.getElementById('btn-disconnect-usb').addEventListener('click', async () => {
+            await disconnectAllUsbModes();
+            appendTerminalLog('[USB-C] Đã ngắt kết nối khỏi ESP32-S3.', 'text-slate-400');
+            showToast('Đã ngắt kết nối USB-C.', 'info');
+        });
+
+        // --- INITIALIZE DEFAULT SAMPLE & C++ CODE ON LOAD ---
+        buildDefaultSampleFrame();
+        generateAndSetCppCode();
+    </script>
+</body>
+</html>
